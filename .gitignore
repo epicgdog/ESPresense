@@ -19,3 +19,5 @@ src/build_timestamp_value.h
 playwright-report
 test-results
 .omc/
+venv/
+find_ip.py
