@@ -498,13 +498,19 @@ void reportSetup() {
     connectToMqtt();
 }
 
-bool reportDevicesHttp(unsigned int &reported) {
-    if (WiFi.status() != WL_CONNECTED) return false;
+static DynamicJsonDocument httpBatch(8192);
+static String httpPayload;
 
-    DynamicJsonDocument batch(16384);
-    JsonArray arr = batch.createNestedArray("devices");
-    batch["room"] = room;
-    batch["ip"] = localIp;
+bool reportDevicesHttp(unsigned int &reported) {
+    if (!MultiNetwork.isOnline()) {
+        Log.printf("reportDevicesHttp: network offline, skipping\r\n");
+        return false;
+    }
+
+    httpBatch.clear();
+    JsonArray arr = httpBatch.createNestedArray("devices");
+    httpBatch["room"] = room;
+    httpBatch["ip"] = localIp;
 
     size_t cursor = 0;
     while (auto lease = BleFingerprintCollection::AcquireNext(cursor, false)) {
@@ -514,6 +520,7 @@ bool reportDevicesHttp(unsigned int &reported) {
             totalSeen += seen;
             totalFpSeen++;
         }
+        if (httpBatch.capacity() - httpBatch.memoryUsage() < 256) break;
         JsonObject obj = arr.createNestedObject();
         if (!f->report(&obj)) {
             arr.remove(arr.size() - 1);
@@ -525,27 +532,28 @@ bool reportDevicesHttp(unsigned int &reported) {
         yield();
     }
 
-    if (arr.size() == 0) return true;
-
-    String payload;
-    serializeJson(batch, payload);
+    httpPayload = "";
+    serializeJson(httpBatch, httpPayload);
 
     HTTPClient http;
     http.setTimeout(5000);
     if (!http.begin(httpUrl)) {
+        Log.printf("HTTP begin() failed for url='%s'\r\n", httpUrl.c_str());
         reportFailed++;
         return false;
     }
     http.addHeader("Content-Type", "application/json");
-    int code = http.POST(payload);
+    int code = http.POST((uint8_t *)httpPayload.c_str(), httpPayload.length());
     http.end();
+
+    Log.printf("HTTP POST %s -> %d (devices=%d, bytes=%d, heap=%d)\r\n",
+               httpUrl.c_str(), code, arr.size(), httpPayload.length(), ESP.getFreeHeap());
 
     if (code >= 200 && code < 300) {
         totalFpReported += reported;
         return true;
     }
     reportFailed++;
-    log_e("HTTP POST failed: %d", code);
     return false;
 }
 
@@ -576,8 +584,9 @@ void reportLoop() {
 
     if (useHttp) {
         auto now = millis();
-        if (now - lastHttpMillis < 1000) return;
+        if (now - lastHttpMillis < 5000) return;
         lastHttpMillis = now;
+        Log.printf("reportLoop: httpUrl='%s' wifi=%d\r\n", httpUrl.c_str(), WiFi.status());
         unsigned int reported = 0;
         reportDevicesHttp(reported);
         return;
