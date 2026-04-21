@@ -184,6 +184,7 @@ void setupNetwork() {
     homeAssistantDiscoveryPrefix = HeadlessWiFiSettings.string("discovery_prefix", DEFAULT_HA_DISCOVERY_PREFIX, "Home Assistant discovery topic prefix");
     publishTele = HeadlessWiFiSettings.checkbox("pub_tele", true, "Send to telemetry topic");
     publishDevices = HeadlessWiFiSettings.checkbox("pub_devices", true, "Send to devices topic");
+    httpUrl = HeadlessWiFiSettings.string("http_url", "", "HTTP POST URL (if set, devices are POSTed here instead of MQTT)");
 
     bool updating = SPIFFS.exists("/update");
 
@@ -490,11 +491,67 @@ unsigned int totalFpQueried = 0;
 unsigned int totalFpReported = 0;
 
 void reportSetup() {
+    if (!httpUrl.isEmpty()) {
+        Log.printf("HTTP reporting enabled: %s\r\n", httpUrl.c_str());
+        return;
+    }
     connectToMqtt();
 }
 
+bool reportDevicesHttp(unsigned int &reported) {
+    if (WiFi.status() != WL_CONNECTED) return false;
+
+    DynamicJsonDocument batch(16384);
+    JsonArray arr = batch.createNestedArray("devices");
+    batch["room"] = room;
+    batch["ip"] = localIp;
+
+    size_t cursor = 0;
+    while (auto lease = BleFingerprintCollection::AcquireNext(cursor, false)) {
+        auto *f = lease.fingerprint;
+        auto seen = f->getSeenCount();
+        if (seen) {
+            totalSeen += seen;
+            totalFpSeen++;
+        }
+        JsonObject obj = arr.createNestedObject();
+        if (!f->report(&obj)) {
+            arr.remove(arr.size() - 1);
+        } else {
+            obj["id"] = f->getId();
+            reported++;
+        }
+        BleFingerprintCollection::Release(lease);
+        yield();
+    }
+
+    if (arr.size() == 0) return true;
+
+    String payload;
+    serializeJson(batch, payload);
+
+    HTTPClient http;
+    http.setTimeout(5000);
+    if (!http.begin(httpUrl)) {
+        reportFailed++;
+        return false;
+    }
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST(payload);
+    http.end();
+
+    if (code >= 200 && code < 300) {
+        totalFpReported += reported;
+        return true;
+    }
+    reportFailed++;
+    log_e("HTTP POST failed: %d", code);
+    return false;
+}
+
 void reportLoop() {
-    if (!mqttClient.connected()) {
+    bool useHttp = !httpUrl.isEmpty();
+    if (!useHttp && !mqttClient.connected()) {
         return;
     }
 
@@ -512,8 +569,19 @@ void reportLoop() {
     GUI::Count(count);
 
     yield();
-    sendTelemetry(totalSeen, totalFpSeen, totalFpQueried, totalFpReported, count, fingerprintCount);
+    if (!useHttp) {
+        sendTelemetry(totalSeen, totalFpSeen, totalFpQueried, totalFpReported, count, fingerprintCount);
+    }
     yield();
+
+    if (useHttp) {
+        auto now = millis();
+        if (now - lastHttpMillis < 1000) return;
+        lastHttpMillis = now;
+        unsigned int reported = 0;
+        reportDevicesHttp(reported);
+        return;
+    }
 
     auto reported = 0;
     cursor = 0;

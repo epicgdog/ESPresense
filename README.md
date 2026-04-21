@@ -55,14 +55,30 @@ python3 find_ip.py
 | INT    | 10   |
 | RST    | 9    |
 
-### WSL2 Users
+### Platform Notes
+
+**macOS**
+
+No drivers or extra tools needed. The board appears natively as a serial port:
+```bash
+ls /dev/cu.*
+# look for /dev/cu.usbmodem101 or similar
+```
+Install PlatformIO via pip or Homebrew (`brew install platformio`), then flash:
+```bash
+pio run -e esp32s3-eth -t upload --upload-port /dev/cu.usbmodem101
+```
+Update `PORT` in `find_ip.py` to match your `/dev/cu.*` path before running it.
+
+**Windows (WSL2)**
 
 Attach the board's USB to WSL via [usbipd-win](https://github.com/dorssel/usbipd-win):
 ```powershell
 # In Windows PowerShell (admin)
 usbipd attach --wsl --busid <ID>
 ```
-Then grant serial port access:
+Then grant serial port access in WSL (one-time):
 ```bash
-sudo usermod -aG dialout $USER  # one-time
+sudo usermod -aG dialout $USER
 ```
+The port will appear as `/dev/ttyACM0` or `/dev/ttyACM1` — use whichever shows up after attaching.

@@ -237,6 +237,13 @@
                 </label>
             </div>
 
+            <h2 class="text-xl font-semibold">HTTP POST (alternative to MQTT)</h2>
+            <div>
+                <label for="http-url" class="block text-sm font-medium">HTTP POST URL</label>
+                <input id="http-url" type="text" name="http_url" bind:value={$mainSettings.values.http_url} placeholder="http://192.168.1.50:8000/ingest" class="mt-1 block w-full rounded-md" />
+                <p class="mt-1 text-xs text-gray-500">If set, BLE devices are POSTed here as JSON instead of MQTT. Leave blank to use MQTT.</p>
+            </div>
+
             <!-- Updating -->
             <h2 class="text-xl font-semibold">Updating</h2>
             <div class="space-y-4">

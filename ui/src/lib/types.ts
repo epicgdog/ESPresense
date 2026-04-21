@@ -77,6 +77,7 @@ export interface MainSettings {
         pub_tele: boolean;
         pub_rooms_dep: boolean;
         pub_devices: boolean;
+        http_url: string;
         auto_update: boolean;
         prerelease: boolean;
         arduino_ota: boolean;
@@ -96,6 +97,7 @@ export interface MainSettings {
         pub_tele: boolean;
         pub_rooms_dep: boolean;
         pub_devices: boolean;
+        http_url: string;
         auto_update: boolean;
         prerelease: boolean;
         arduino_ota: boolean;
